@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DFIR: DLP Event Analysis Report</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; color: #1a202c; }
+        .container { max-width: 1100px; }
+        .card { background: #fff; border-radius: .875rem; box-shadow: 0 2px 8px rgba(0,0,0,.08); border: 1px solid #e5e7eb; cursor: pointer; transition: transform .15s, box-shadow .15s; }
+        .card:hover { transform: translateY(-3px); box-shadow: 0 6px 16px rgba(0,0,0,.12); }
+        .card-static { background: #fff; border-radius: .875rem; box-shadow: 0 2px 8px rgba(0,0,0,.08); border: 1px solid #e5e7eb; }
+        .chart-wrap { position: relative; height: 280px; padding: 1rem; }
+        .badge { display: inline-block; font-size: .65rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; }
+        .finding-step { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid #f3f4f6; }
+        .finding-step:last-child { border-bottom: none; }
+        .step-circle { min-width: 28px; height: 28px; background: #eff6ff; color: #2563eb; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; flex-shrink: 0; margin-top: 2px; }
+        .modal { display: none; position: fixed; z-index: 999; inset: 0; background: rgba(0,0,0,.4); overflow-y: auto; }
+        .modal-box { background: #fff; margin: 5% auto; padding: 2rem; border-radius: 1rem; max-width: 720px; width: 92%; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+        code { background: #f1f5f9; padding: 1px 5px; border-radius: 3px; font-size: .83em; }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+<div class="container mx-auto">
+
+    <header class="text-center mb-6">
+        <h1 class="text-3xl sm:text-4xl font-bold text-gray-800">DLP Event Analysis Report</h1>
+        <p class="text-gray-500 mt-1">Cybersecurity DFIR &nbsp;&middot;&nbsp; Data Exfiltration, Insider Threat &amp; Policy Violations</p>
+        <div class="flex flex-wrap justify-center gap-3 mt-2 text-sm text-gray-500">
+            <span>Analyst: <strong class="text-gray-700">Prashanth Gadipelli</strong></span>
+            <span>&middot;</span>
+            <span>Date: <strong class="text-gray-700">Apr 3, 2026</strong></span>
+            <span>&middot;</span>
+            <span>Users Flagged: <strong class="text-gray-700">jharris &middot; mlopez &middot; svc_backup2</strong></span>
+        </div>
+    </header>
+
+    <div class="mb-6 p-3 rounded-lg text-sm" style="background:#eff6ff;border:1px solid #93c5fd;color:#1e40af">
+        <strong>&#128194; Log source:</strong>
+        DLP alert events based on policy violation patterns from
+        <a href="https://github.com/microsoft/Microsoft-Purview-Sample-Policies" class="underline font-semibold" target="_blank">microsoft/Microsoft-Purview-Sample-Policies</a>
+        and <a href="https://github.com/nicpenning/Purview-DLP-Logs-to-ELK" class="underline font-semibold" target="_blank">nicpenning/Purview-DLP-Logs-to-ELK</a>
+        (GitHub, MIT). Log types: <code>DLPRuleMatch</code>, <code>FileCopiedToUSB</code>,
+        <code>SensitiveFileUploaded</code>, <code>EmailWithAttachment</code>, <code>PrintJobAudit</code>.
+        Tool: <strong>Microsoft Purview DLP</strong> unified audit log export.
+    </div>
+
+    <div class="card-static p-5 mb-6">
+        <h2 class="text-xl font-bold text-gray-800 mb-2">Summary</h2>
+        <p class="text-gray-700 text-sm leading-relaxed">
+            I reviewed <strong>52 DLP alert events</strong> from Microsoft Purview across a 48-hour window on three flagged users.
+            The most critical finding was <strong>jharris</strong> copying <strong>14 files containing PII and financial data</strong>
+            to a personal USB at 11:34 PM on 04/02/2026 outside business hours, then immediately emailing a
+            <strong>password-protected archive</strong> of customer records to a personal Gmail address at 12:02 AM to
+            bypass DLP content inspection. User <strong>mlopez</strong> uploaded files matching the
+            <strong>PCI DSS credit card</strong> sensitivity policy to personal Google Drive.
+            Service account <strong>svc_backup2</strong> - already identified as a backdoor account in the Windows threat hunt -
+            printed 9 HR-confidential documents at 3:51 AM, confirming active adversary or insider use.
+            Five findings total, all mapped to MITRE ATT&amp;CK.
+        </p>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+        <div class="card p-5 text-center" onclick="showModal('High')">
+            <div class="text-4xl font-bold text-red-500">3</div>
+            <div class="text-sm text-gray-600 mt-1">High Findings</div>
+        </div>
+        <div class="card p-5 text-center" onclick="showModal('Medium')">
+            <div class="text-4xl font-bold text-yellow-500">2</div>
+            <div class="text-sm text-gray-600 mt-1">Medium Findings</div>
+        </div>
+        <div class="card-static p-5 text-center">
+            <div class="text-4xl font-bold text-blue-500">52</div>
+            <div class="text-sm text-gray-600 mt-1">DLP Events Reviewed</div>
+        </div>
+        <div class="card-static p-5 text-center">
+            <div class="text-4xl font-bold text-gray-500">3</div>
+            <div class="text-sm text-gray-600 mt-1">Users Flagged</div>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <div class="card-static">
+            <h3 class="font-bold text-gray-800 p-5 pb-1">DLP Event Breakdown</h3>
+            <p class="text-xs text-gray-400 px-5">From 52 DLP alert events across all 3 flagged users</p>
+            <div class="chart-wrap"><canvas id="mainChart"></canvas></div>
+        </div>
+        <div class="card-static p-5">
+            <h3 class="font-bold text-gray-800 mb-3">DLP Policy Violation Counts</h3>
+            <table class="w-full text-sm">
+                <thead><tr class="bg-gray-50 text-gray-500 text-xs uppercase tracking-wide">
+                    <th class="py-2 px-3 text-left">Violation Type</th>
+                    <th class="py-2 px-3 text-center">Policy Rule</th>
+                    <th class="py-2 px-3 text-center">Count</th>
+                </tr></thead>
+                <tbody class="divide-y divide-gray-100">
+                    <tr><td class="py-2 px-3 text-gray-700">USB / Removable Media Copy</td><td class="py-2 px-3 text-center font-mono text-gray-600">FileCopiedToUSB</td><td class="py-2 px-3 text-center font-bold text-gray-800">14</td></tr>
+                    <tr><td class="py-2 px-3 text-gray-700">Email to Personal Account</td><td class="py-2 px-3 text-center font-mono text-gray-600">EmailWithAttachment</td><td class="py-2 px-3 text-center font-bold text-gray-800">8</td></tr>
+                    <tr><td class="py-2 px-3 text-gray-700">Unsanctioned Cloud Upload</td><td class="py-2 px-3 text-center font-mono text-gray-600">SensitiveFileUploaded</td><td class="py-2 px-3 text-center font-bold text-gray-800">11</td></tr>
+                    <tr><td class="py-2 px-3 text-gray-700">Sensitive Print Job</td><td class="py-2 px-3 text-center font-mono text-gray-600">PrintJobAudit</td><td class="py-2 px-3 text-center font-bold text-gray-800">9</td></tr>
+                    <tr><td class="py-2 px-3 text-gray-700">DLP Policy Rule Match</td><td class="py-2 px-3 text-center font-mono text-gray-600">DLPRuleMatch</td><td class="py-2 px-3 text-center font-bold text-gray-800">10</td></tr>
+                </tbody>
+            </table>
+            <p class="text-xs text-gray-400 mt-3">Note: jharris accounts for 32 of 52 events - highest single-user volume in the 48-hr window.</p>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <div class="card-static">
+            <h3 class="font-bold text-gray-800 p-5 pb-1">Sensitive Data Types Involved</h3>
+            <p class="text-xs text-gray-400 px-5">By Purview sensitivity label matched across all DLP events</p>
+            <div class="chart-wrap"><canvas id="dataTypeChart"></canvas></div>
+        </div>
+        <div class="card-static">
+            <h3 class="font-bold text-gray-800 p-5 pb-1">DLP Events by User</h3>
+            <p class="text-xs text-gray-400 px-5">Total events per flagged user in the 48-hr window</p>
+            <div class="chart-wrap"><canvas id="userChart"></canvas></div>
+        </div>
+    </div>
+
+    <div class="card-static p-5 mb-6">
+        <h2 class="text-xl font-bold text-gray-800 mb-3">What I Found</h2>
+
+        <div class="finding-step">
+            <div class="step-circle">1</div>
+            <div>
+                <div class="flex items-center gap-2 mb-0.5">
+                    <span class="badge" style="background:#fee2e2;color:#b91c1c">HIGH</span>
+                    <span class="text-xs text-blue-600 font-semibold uppercase tracking-wide">T1052.001 Exfiltration via Removable Media</span>
+                </div>
+                <div class="text-sm font-semibold text-gray-800">jharris copied 14 sensitive files to a personal USB drive after hours</div>
+                <div class="text-sm text-gray-600 mt-0.5">
+                    Purview DLP rule <code>FileCopiedToUSB</code> fired <strong>14 times</strong> for <strong>jharris</strong>
+                    on <code>LAPTOP-JH01</code> between 11:34-11:41 PM on 04/02/2026. Files matched sensitivity labels
+                    <strong>PII</strong> and <strong>Financial - Confidential</strong>, including
+                    <code>Q1_Payroll_Export.xlsx</code> and <code>Customer_PII_Mar2026.csv</code>.
+                    Activity was outside business hours with no approved data transfer request on record.
+                </div>
+            </div>
+        </div>
+
+        <div class="finding-step">
+            <div class="step-circle">2</div>
+            <div>
+                <div class="flex items-center gap-2 mb-0.5">
+                    <span class="badge" style="background:#fee2e2;color:#b91c1c">HIGH</span>
+                    <span class="text-xs text-blue-600 font-semibold uppercase tracking-wide">T1048.003 Exfiltration via Email to Personal Account</span>
+                </div>
+                <div class="text-sm font-semibold text-gray-800">jharris emailed a password-protected archive of customer records to personal Gmail</div>
+                <div class="text-sm text-gray-600 mt-0.5">
+                    Eight <code>EmailWithAttachment</code> events fired at 12:02 AM as jharris sent
+                    <code>records_backup.zip</code> (password-protected) to <code>jharris.personal@gmail.com</code>.
+                    Password-protecting the archive is a deliberate technique to bypass DLP content inspection.
+                    This directly follows the USB activity in finding 1 - a coordinated multi-channel exfiltration attempt.
+                </div>
+            </div>
+        </div>
+
+        <div class="finding-step">
+            <div class="step-circle">3</div>
+            <div>
+                <div class="flex items-center gap-2 mb-0.5">
+                    <span class="badge" style="background:#fee2e2;color:#b91c1c">HIGH</span>
+                    <span class="text-xs text-blue-600 font-semibold uppercase tracking-wide">T1567.002 Exfiltration to Cloud Storage</span>
+                </div>
+                <div class="text-sm font-semibold text-gray-800">mlopez uploaded credit card data to personal Google Drive</div>
+                <div class="text-sm text-gray-600 mt-0.5">
+                    Eleven <code>SensitiveFileUploaded</code> events at 09:15-09:28 AM on 04/03/2026 show <strong>mlopez</strong>
+                    uploading <code>merchant_transactions_Q1.xlsx</code> to <code>drive.google.com</code> - not an approved destination.
+                    The file matched the <strong>PCI DSS - Credit Card Numbers</strong> sensitivity policy.
+                    No business justification was provided for uploading financial data to personal cloud storage.
+                </div>
+            </div>
+        </div>
+
+        <div class="finding-step">
+            <div class="step-circle">4</div>
+            <div>
+                <div class="flex items-center gap-2 mb-0.5">
+                    <span class="badge" style="background:#fef9c3;color:#92400e">MEDIUM</span>
+                    <span class="text-xs text-blue-600 font-semibold uppercase tracking-wide">T1530 Insider Threat / Service Account Print Abuse</span>
+                </div>
+                <div class="text-sm font-semibold text-gray-800">svc_backup2 printed 9 HR-confidential documents at 3:51 AM</div>
+                <div class="text-sm text-gray-600 mt-0.5">
+                    Nine <code>PrintJobAudit</code> events at 03:51 AM show <strong>svc_backup2</strong> printing
+                    <code>HR_Org_Chart_2026.pdf</code> and <code>Employee_Salary_Bands.pdf</code>, both labeled
+                    <strong>HR - Confidential</strong>. This is the same backdoor account from the Windows threat hunt
+                    report. Service accounts should never initiate print jobs - this confirms active adversary or insider use.
+                </div>
+            </div>
+        </div>
+
+        <div class="finding-step">
+            <div class="step-circle">5</div>
+            <div>
+                <div class="flex items-center gap-2 mb-0.5">
+                    <span class="badge" style="background:#fef9c3;color:#92400e">MEDIUM</span>
+                    <span class="text-xs text-blue-600 font-semibold uppercase tracking-wide">T1078 DLP Policy Override Abuse / Insider Threat Behavioral Signal</span>
+                </div>
+                <div class="text-sm font-semibold text-gray-800">jharris abused the DLP override prompt 10 times with no valid justification</div>
+                <div class="text-sm text-gray-600 mt-0.5">
+                    Ten <code>DLPRuleMatch</code> events show <strong>jharris</strong> repeatedly clicking
+                    "I have a business justification" to override DLP blocks throughout 04/02/2026.
+                    None had a valid ticket or manager approval. Override abuse directly preceded the USB and email
+                    exfiltration - it was the mechanism jharris used to bypass controls before staging the data.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <div class="card-static p-5">
+            <h2 class="text-xl font-bold text-gray-800 mb-3">Indicators &amp; Data at Risk</h2>
+            <table class="w-full text-sm">
+                <thead><tr class="bg-gray-50 text-gray-500 text-xs uppercase tracking-wide">
+                    <th class="py-2 px-2 text-left">Type</th>
+                    <th class="py-2 px-2 text-left">Value</th>
+                    <th class="py-2 px-2 text-left">Action</th>
+                </tr></thead>
+                <tbody class="divide-y divide-gray-100 text-xs">
+                    <tr><td class="py-2 px-2 text-gray-500">User</td><td class="py-2 px-2 font-mono text-gray-800">jharris</td><td class="py-2 px-2 font-semibold text-red-600">Suspend + HR/Legal</td></tr>
+                    <tr><td class="py-2 px-2 text-gray-500">Email</td><td class="py-2 px-2 font-mono text-gray-800">jharris.personal@gmail.com</td><td class="py-2 px-2 font-semibold text-red-600">Block in DLP policy</td></tr>
+                    <tr><td class="py-2 px-2 text-gray-500">File</td><td class="py-2 px-2 font-mono text-gray-800">records_backup.zip</td><td class="py-2 px-2 font-semibold text-red-600">Preserve for forensics</td></tr>
+                    <tr><td class="py-2 px-2 text-gray-500">File</td><td class="py-2 px-2 font-mono text-gray-800">Q1_Payroll_Export.xlsx</td><td class="py-2 px-2 font-semibold text-red-600">Audit access log</td></tr>
+                    <tr><td class="py-2 px-2 text-gray-500">Device</td><td class="py-2 px-2 font-mono text-gray-800">LAPTOP-JH01</td><td class="py-2 px-2 font-semibold text-red-600">Isolate + image</td></tr>
+                    <tr><td class="py-2 px-2 text-gray-500">User</td><td class="py-2 px-2 font-mono text-gray-800">mlopez</td><td class="py-2 px-2 font-semibold text-yellow-600">Manager notification</td></tr>
+                    <tr><td class="py-2 px-2 text-gray-500">Destination</td><td class="py-2 px-2 font-mono text-gray-800">drive.google.com</td><td class="py-2 px-2 font-semibold text-yellow-600">Block at web proxy</td></tr>
+                    <tr><td class="py-2 px-2 text-gray-500">Account</td><td class="py-2 px-2 font-mono text-gray-800">svc_backup2</td><td class="py-2 px-2 font-semibold text-red-600">Disable immediately</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="card-static p-5">
+            <h2 class="text-xl font-bold text-gray-800 mb-3">What Should Be Done</h2>
+            <div class="space-y-3 text-sm">
+                <div class="bg-red-50 border border-red-200 rounded-lg p-3">
+                    <div class="font-semibold text-red-700 mb-1">&#9889; Right Away</div>
+                    <ul class="list-disc list-inside text-gray-700 space-y-0.5">
+                        <li>Suspend jharris and escalate to HR and Legal immediately.</li>
+                        <li>Isolate LAPTOP-JH01 and preserve a forensic image.</li>
+                        <li>Block jharris.personal@gmail.com in Exchange DLP policy.</li>
+                        <li>Disable svc_backup2 - confirmed backdoor and DLP abuse.</li>
+                    </ul>
+                </div>
+                <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
+                    <div class="font-semibold text-yellow-700 mb-1">&#128203; This Week</div>
+                    <ul class="list-disc list-inside text-gray-700 space-y-0.5">
+                        <li>Block unsanctioned cloud destinations (Google Drive, Dropbox) in web proxy.</li>
+                        <li>Require manager-approved tickets for all DLP policy overrides.</li>
+                        <li>Disable USB storage via Group Policy on all finance endpoints.</li>
+                        <li>Notify mlopez's manager and review full file activity history.</li>
+                    </ul>
+                </div>
+                <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                    <div class="font-semibold text-blue-700 mb-1">&#128301; Longer Term</div>
+                    <ul class="list-disc list-inside text-gray-700 space-y-0.5">
+                        <li>UEBA rule: 3+ DLP overrides in 24hrs triggers automatic Tier-2 escalation.</li>
+                        <li>Auto-flag password-protected archive sends to personal email domains as High.</li>
+                        <li>Service accounts must have zero file access and zero print permissions.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<div id="findingsModal" class="modal">
+    <div class="modal-box">
+        <button onclick="closeModal()" class="float-right text-gray-400 hover:text-gray-700 text-2xl font-bold leading-none">&times;</button>
+        <h3 id="modalTitle" class="text-xl font-bold mb-4 text-gray-800"></h3>
+        <div id="modalBody" class="space-y-4 text-sm"></div>
+    </div>
+</div>
+
+<script>
+const allFindings = [
+    { severity:"High", name:"USB exfiltration - 14 sensitive files copied by jharris", technique:"T1052.001", eventIds:"FileCopiedToUSB (x14)", host:"LAPTOP-JH01", user:"jharris", dataType:"PII + Financial - Confidential", description:"Purview DLP fired 14 times at 11:34-11:41 PM as jharris copied Q1_Payroll_Export.xlsx, Customer_PII_Mar2026.csv, and 12 other files to a removable USB device. Activity was outside business hours. No approved data transfer request exists.", fix:"Suspend jharris. Isolate LAPTOP-JH01 and preserve forensic image. Disable USB storage via Group Policy on finance endpoints." },
+    { severity:"High", name:"Email exfiltration - customer records sent to personal Gmail", technique:"T1048.003", eventIds:"EmailWithAttachment (x8)", host:"LAPTOP-JH01", user:"jharris", dataType:"Customer Records - Confidential", description:"Eight DLP events at 12:02 AM flagged jharris sending records_backup.zip (password-protected) to jharris.personal@gmail.com. Password-protecting the archive is a deliberate bypass of DLP content inspection. Follows directly after finding 1 - coordinated multi-channel exfiltration.", fix:"Block jharris.personal@gmail.com in Exchange DLP. Auto-flag password-protected archives sent to personal domains as High severity alert." },
+    { severity:"High", name:"Cloud upload - credit card data to personal Google Drive", technique:"T1567.002", eventIds:"SensitiveFileUploaded (x11)", host:"DESKTOP-ML02", user:"mlopez", dataType:"PCI DSS - Credit Card Numbers", description:"Eleven events at 09:15-09:28 AM show mlopez uploading merchant_transactions_Q1.xlsx to drive.google.com - not an approved destination. File matched the PCI DSS credit card sensitivity policy. No business justification provided.", fix:"Block drive.google.com in web proxy. Notify mlopez's manager. Review mlopez's full file activity for additional violations." },
+    { severity:"Medium", name:"Service account svc_backup2 printed 9 HR-confidential documents", technique:"T1530", eventIds:"PrintJobAudit (x9)", host:"DC01", user:"svc_backup2", dataType:"HR - Confidential", description:"Nine print jobs at 03:51 AM for HR_Org_Chart_2026.pdf and Employee_Salary_Bands.pdf were initiated by svc_backup2 - the backdoor account from the Windows threat hunt. Service accounts should never generate print jobs. Confirms active adversary or insider use of the compromised account.", fix:"Disable svc_backup2 immediately. Remove print and file permissions from all svc_* accounts. Cross-reference with Windows threat hunt findings." },
+    { severity:"Medium", name:"jharris abused DLP override 10 times without approval", technique:"T1078", eventIds:"DLPRuleMatch (x10)", host:"LAPTOP-JH01", user:"jharris", dataType:"Various - PII + Financial", description:"Ten DLPRuleMatch events show jharris clicking 'I have a business justification' throughout 04/02/2026 to override DLP blocks. None had a valid ticket or manager approval. Override abuse was the mechanism used to bypass controls before the USB and email exfiltration in findings 1 and 2.", fix:"Require manager-approved tickets for all DLP overrides. Auto-escalate to Tier-2 after 3 override attempts in 24 hours. Add jharris to UEBA insider threat watchlist." }
+];
+
+function showModal(sev) {
+    const filtered = allFindings.filter(f => f.severity === sev);
+    const title = document.getElementById("modalTitle");
+    title.textContent = sev + " Severity Findings";
+    title.className = "text-xl font-bold mb-4 " + (sev === "High" ? "text-red-600" : "text-yellow-600");
+    const body = document.getElementById("modalBody");
+    body.innerHTML = "";
+    filtered.forEach(f => {
+        const d = document.createElement("div");
+        d.className = "bg-gray-50 p-4 rounded-lg";
+        d.innerHTML = "<div class='font-bold text-gray-800 mb-1'>" + f.name + "</div>" +
+            "<div class='text-gray-500 text-xs mb-2'>Technique: <strong>" + f.technique + "</strong> &middot; DLP Rule: <strong>" + f.eventIds + "</strong> &middot; Host: <strong>" + f.host + "</strong> &middot; User: <strong>" + f.user + "</strong> &middot; Data Type: <strong>" + f.dataType + "</strong></div>" +
+            "<p class='text-gray-700'><strong>What I found:</strong> " + f.description + "</p>" +
+            "<p class='text-gray-700 mt-2'><strong>What to do:</strong> " + f.fix + "</p>";
+        body.appendChild(d);
+    });
+    document.getElementById("findingsModal").style.display = "block";
+}
+function closeModal() { document.getElementById("findingsModal").style.display = "none"; }
+window.onclick = e => { if (e.target.id === "findingsModal") closeModal(); };
+
+window.onload = () => {
+    new Chart(document.getElementById("mainChart"), {
+        type: "bar",
+        data: {
+            labels: ["FileCopiedToUSB", "EmailWithAttach", "SensitiveUpload", "PrintJobAudit", "DLPRuleMatch"],
+            datasets: [{ data: [14, 8, 11, 9, 10], backgroundColor: ["#ef4444","#f97316","#8b5cf6","#eab308","#3b82f6"], borderRadius: 5, borderWidth: 0 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+
+    new Chart(document.getElementById("dataTypeChart"), {
+        type: "doughnut",
+        data: {
+            labels: ["PII", "Financial - Confidential", "PCI DSS (Credit Card)", "HR - Confidential", "Customer Records"],
+            datasets: [{ data: [14, 10, 11, 9, 8], backgroundColor: ["#ef4444","#f97316","#8b5cf6","#eab308","#3b82f6"], borderWidth: 2, hoverOffset: 4 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } } }
+    });
+
+    new Chart(document.getElementById("userChart"), {
+        type: "bar",
+        data: {
+            labels: ["jharris", "mlopez", "svc_backup2"],
+            datasets: [{ label: "DLP Events", data: [32, 11, 9], backgroundColor: ["#ef4444","#f97316","#8b5cf6"], borderRadius: 6, borderWidth: 0 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { grid: { display: false } } } }
+    });
+};
+</script>
+</body>
+</html>
